@@ -19,11 +19,23 @@ jobs:
         with:
           version: 0.16.0
 
+      # Keep the last published cards, so that an expired access token shows up
+      # as a stale card instead of deleting them from the generated branch.
+      - name: Restore previous cards
+        run: |
+          git fetch --depth=1 origin \
+            +refs/heads/generated:refs/remotes/origin/generated || true
+          git show origin/generated:overview.svg > overview.svg 2>/dev/null \
+            || rm -f overview.svg
+          git show origin/generated:languages.svg > languages.svg 2>/dev/null \
+            || rm -f languages.svg
+
       - name: Build
         working-directory: ./statistics
         run: zig build
 
       - name: Generate images
+        id: generate
         run: ./statistics/zig-out/bin/github-stats
         env:
           ACCESS_TOKEN: ${{ secrets.ACCESS_TOKEN }}
@@ -32,6 +44,15 @@ jobs:
           EXCLUDE_PRIVATE: 'false'
           SILENT: 'true'
           MAX_RETRIES: 5
+          TIMEZONE_OFFSET: '8'
+
+      - name: Warn about an expired access token
+        if: always() && steps.generate.outcome == 'success'
+        run: |
+          if [ -f languages.svg ] &&
+            grep -q 'ACCESS_TOKEN expired' languages.svg; then
+            echo "::warning title=ACCESS_TOKEN expired::The statistics cards are stale because the access token is no longer valid. Update the ACCESS_TOKEN secret."
+          fi
 
       - name: Upload generated svgs
         uses: actions/upload-artifact@v4

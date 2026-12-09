@@ -1,4 +1,4 @@
-<svg id="gh-dark-mode-only" width="360" height="210" xmlns="http://www.w3.org/2000/svg">
+<svg id="gh-dark-mode-only" width="360" height="236" xmlns="http://www.w3.org/2000/svg">
 <style>
 svg {
   font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif, Apple Color Emoji, Segoe UI Emoji;
@@ -121,6 +121,27 @@ div.ellipsis {
 #gh-dark-mode-only:target .percent {
   color: #8b949e;
 }
+
+.footer {
+  font-size: 10px;
+  fill: rgb(139, 148, 158);
+}
+
+.footer.ok {
+  fill: rgb(26, 127, 55);
+}
+
+.footer.bad {
+  fill: rgb(207, 34, 46);
+}
+
+#gh-dark-mode-only:target .footer.ok {
+  fill: #3fb950;
+}
+
+#gh-dark-mode-only:target .footer.bad {
+  fill: #f85149;
+}
 </style>
 <g>
 <rect x="5" y="5" id="background" />
@@ -144,6 +165,8 @@ div.ellipsis {
 
 </div>
 </foreignObject>
+<text class="footer" x="21" y="216">Updated {{ updated_at }}</text>
+<text class="footer {{ token_class }}" x="339" y="216" text-anchor="end">ACCESS_TOKEN {{ token_status }}</text>
 </g>
 </g>
 </svg>

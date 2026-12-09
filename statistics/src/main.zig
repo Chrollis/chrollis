@@ -39,6 +39,7 @@ const Args = struct {
     access_token: ?[]const u8 = null,
     json_input_file: ?[]const u8 = null,
     json_output_file: ?[]const u8 = null,
+    timezone_offset: i64 = 8,
     silent: bool = false,
     debug: bool = false,
     verbose: bool = false,
@@ -158,9 +159,18 @@ fn languages(
     return templateFill(
         a,
         template,
-        struct { lang_list: []const u8, progress: []const u8 }{
+        struct {
+            lang_list: []const u8,
+            progress: []const u8,
+            updated_at: []const u8,
+            token_status: []const u8,
+            token_class: []const u8,
+        }{
             .lang_list = try std.mem.concat(a, u8, lang_list),
             .progress = try std.mem.concat(a, u8, progress),
+            .updated_at = stats.updated_at,
+            .token_status = stats.token_status,
+            .token_class = stats.token_class,
         },
     );
 }
@@ -219,9 +229,33 @@ pub fn main(init: std.process.Init) !void {
         defer allocator.free(data);
         break :stats try Statistics.initFromJson(allocator, data);
     } else if (args.access_token) |access_token| stats: {
-        std.log.info("Collecting statistics from GitHub API", .{});
         var client: HttpClient = try .init(allocator, io, access_token);
         defer client.deinit();
+
+        const status = try probeAccessToken(&client);
+        if (status == .unauthorized) {
+            std.log.err(
+                "GitHub rejected the access token. It has most likely expired.",
+                .{},
+            );
+            try markCardAsStale(
+                allocator,
+                io,
+                args.languages_output_file orelse "languages.svg",
+            );
+            std.log.err("Kept the previous card and marked it as stale.", .{});
+            return;
+        }
+        if (status != .ok) {
+            // Something else went wrong (rate limit, network, ...). Let the
+            // statistics collection below report the real problem.
+            std.log.warn(
+                "Token check returned HTTP {d}; continuing anyway.",
+                .{@intFromEnum(status)},
+            );
+        }
+
+        std.log.info("Collecting statistics from GitHub API", .{});
         break :stats try Statistics.init(
             &client,
             allocator,
@@ -245,11 +279,31 @@ pub fn main(init: std.process.Init) !void {
         );
     }
 
+    const updated_at = try formatTimestamp(allocator, io, args.timezone_offset);
+    defer allocator.free(updated_at);
+    const token_status: []const u8 = if (args.json_input_file != null)
+        "unchecked"
+    else
+        "valid";
+    const token_class: []const u8 = if (args.json_input_file != null)
+        "muted"
+    else
+        "ok";
+    const repo_scope: []const u8 = if (args.exclude_private)
+        "public repos"
+    else
+        "public + private repos";
+
     var aggregate_stats: struct {
         languages: std.array_hash_map.String(u64),
         language_colors: std.array_hash_map.String([]const u8),
         contributions: usize,
         name: []const u8,
+        updated_at: []const u8,
+        token_status: []const u8,
+        token_class: []const u8,
+        repo_scope: []const u8,
+        version: []const u8,
         languages_total: usize = 0,
         stars: usize = 0,
         forks: usize = 0,
@@ -265,6 +319,11 @@ pub fn main(init: std.process.Init) !void {
         .languages = try .init(allocator, &.{}, &.{}),
         .language_colors = try .init(allocator, &.{}, &.{}),
         .name = stats.name,
+        .updated_at = updated_at,
+        .token_status = token_status,
+        .token_class = token_class,
+        .repo_scope = repo_scope,
+        .version = version,
     };
     defer aggregate_stats.languages.deinit(allocator);
     defer aggregate_stats.language_colors.deinit(allocator);
@@ -338,6 +397,142 @@ pub fn main(init: std.process.Init) !void {
 
 test {
     std.testing.refAllDecls(@This());
+}
+
+/// GitHub does not expose an expiry date for access tokens, so the only way to
+/// know whether a token still works is to use it once.
+fn probeAccessToken(client: *HttpClient) !std.http.Status {
+    const response = try client.rest("https://api.github.com/user");
+    defer client.allocator.free(response.body);
+    return response.status;
+}
+
+/// Keeps the last generated card when the token can no longer be used, only
+/// replacing its footer so that stale statistics are not shown as fresh.
+fn markCardAsStale(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    path: []const u8,
+) !void {
+    const card = readFile(allocator, io, path) catch |err| switch (err) {
+        error.FileNotFound => {
+            std.log.err(
+                "No previous card at '{s}' to keep. At least one successful " ++
+                    "run is needed before the token expires.",
+                .{path},
+            );
+            return err;
+        },
+        else => return err,
+    };
+    defer allocator.free(card);
+    const marked = markTokenExpired(allocator, card) catch |err| switch (err) {
+        error.MissingFooter => {
+            std.log.err(
+                "The previous card has no footer to update. It was generated " ++
+                    "by an older version, so there is nothing to mark as stale.",
+                .{},
+            );
+            return err;
+        },
+        else => return err,
+    };
+    defer allocator.free(marked);
+    try writeFile(io, path, marked);
+}
+
+fn markTokenExpired(
+    allocator: std.mem.Allocator,
+    card: []const u8,
+) ![]const u8 {
+    const marker = ">ACCESS_TOKEN ";
+    const start = std.mem.indexOf(u8, card, marker) orelse
+        return error.MissingFooter;
+    const text_start = start + 1;
+    const relative_end = std.mem.indexOf(u8, card[text_start..], "</text>") orelse
+        return error.MissingFooter;
+    const text_end = text_start + relative_end;
+    const with_text = try std.mem.concat(allocator, u8, &.{
+        card[0..text_start],
+        "ACCESS_TOKEN expired",
+        card[text_end..],
+    });
+    defer allocator.free(with_text);
+
+    // Restyle the footer, whatever its previous state ("ok" from a regular
+    // run, "muted" from a `--json-input-file` card), while staying idempotent
+    // on cards that are already marked as stale.
+    const class_prefix = "class=\"footer ";
+    const class_pos = std.mem.indexOf(u8, with_text, class_prefix) orelse
+        return try allocator.dupe(u8, with_text);
+    const value_start = class_pos + "class=\"".len;
+    const value_end = std.mem.indexOfPos(u8, with_text, value_start, "\"") orelse
+        return error.MissingFooter;
+    if (std.mem.eql(u8, with_text[value_start..value_end], "footer bad")) {
+        return try allocator.dupe(u8, with_text);
+    }
+
+    return try std.mem.concat(allocator, u8, &.{
+        with_text[0..value_start],
+        "footer bad",
+        with_text[value_end..],
+    });
+}
+
+/// Formats "now" in the given UTC offset without relying on the C timezone
+/// database, so the output does not depend on the machine running the job.
+fn formatTimestamp(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    offset_hours: i64,
+) ![]const u8 {
+    const now = std.Io.Clock.real.now(io).toSeconds();
+    const seconds = now + offset_hours * 3600;
+    const days = @divFloor(seconds, 86400);
+    const second_of_day = seconds - days * 86400;
+    const hour = @divFloor(second_of_day, 3600);
+    const minute = @divFloor(second_of_day - hour * 3600, 60);
+
+    // Convert days since the Unix epoch to a civil date (Howard Hinnant's
+    // "civil_from_days" algorithm).
+    const z = days + 719468;
+    const era = @divFloor(z, 146097);
+    const day_of_era = z - era * 146097;
+    const year_of_era = @divFloor(
+        day_of_era - @divFloor(day_of_era, 1460) +
+            @divFloor(day_of_era, 36524) - @divFloor(day_of_era, 146096),
+        365,
+    );
+    const day_of_year = day_of_era - (365 * year_of_era +
+        @divFloor(year_of_era, 4) - @divFloor(year_of_era, 100));
+    const month_index = @divFloor(5 * day_of_year + 2, 153);
+    const day = day_of_year - @divFloor(153 * month_index + 2, 5) + 1;
+    const month = if (month_index < 10) month_index + 3 else month_index - 9;
+    const year_estimate = year_of_era + era * 400;
+    const year = if (month <= 2) year_estimate + 1 else year_estimate;
+
+    const zone = if (offset_hours > 0)
+        try std.fmt.allocPrint(allocator, "UTC+{d}", .{offset_hours})
+    else if (offset_hours < 0)
+        try std.fmt.allocPrint(allocator, "UTC-{d}", .{-offset_hours})
+    else
+        try allocator.dupe(u8, "UTC");
+    defer allocator.free(zone);
+
+    // Zig prints a leading `+` when a width spec is used on a signed integer,
+    // so format the (non-negative) date components as unsigned.
+    return try std.fmt.allocPrint(
+        allocator,
+        "{d}-{d:02}-{d:02} {d:02}:{d:02} {s}",
+        .{
+            @as(u32, @intCast(year)),
+            @as(u32, @intCast(month)),
+            @as(u32, @intCast(day)),
+            @as(u32, @intCast(hour)),
+            @as(u32, @intCast(minute)),
+            zone,
+        },
+    );
 }
 
 fn readFile(
