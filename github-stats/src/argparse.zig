@@ -8,7 +8,7 @@ var stderr: *std.Io.Writer = undefined;
 pub fn parse(
     init: std.process.Init,
     T: type,
-    errorCheck: ?fn (args: T, stderr: *std.Io.Writer) anyerror!bool,
+    validate: ?fn (args: T, stderr: *std.Io.Writer) anyerror!bool,
 ) !T {
     const allocator = init.gpa;
     const io = init.io;
@@ -53,8 +53,8 @@ pub fn parse(
         }
     }
 
-    if (errorCheck) |check| {
-        if (!(try check(result, stderr))) {
+    if (validate) |validator| {
+        if (!(try validator(result, stderr))) {
             try printUsage(T, arena.allocator(), args[0]);
             std.process.exit(1);
         }
@@ -209,16 +209,16 @@ fn printUsage(T: type, allocator: std.mem.Allocator, argv0: []const u8) !void {
     inline for (fields) |field| {
         switch (@typeInfo(stripOptional(field.type))) {
             .bool => {
-                const flag_version = try allocator.dupe(u8, field.name);
-                defer allocator.free(flag_version);
-                std.mem.replaceScalar(u8, flag_version, '_', '-');
-                try stdout.print("--{s}\n", .{flag_version});
+                const usage_name = try allocator.dupe(u8, field.name);
+                defer allocator.free(usage_name);
+                std.mem.replaceScalar(u8, usage_name, '_', '-');
+                try stdout.print("--{s}\n", .{usage_name});
             },
             else => {
-                const flag_version = try allocator.dupe(u8, field.name);
-                defer allocator.free(flag_version);
-                std.mem.replaceScalar(u8, flag_version, '_', '-');
-                try stdout.print("--{s} {s}\n", .{ flag_version, field.name });
+                const usage_name = try allocator.dupe(u8, field.name);
+                defer allocator.free(usage_name);
+                std.mem.replaceScalar(u8, usage_name, '_', '-');
+                try stdout.print("--{s} {s}\n", .{ usage_name, field.name });
             },
         }
     }

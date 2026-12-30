@@ -4,7 +4,7 @@ const version = @import("options").version;
 
 const argparse = @import("argparse.zig");
 const glob = @import("glob.zig");
-const templateFill = @import("template.zig").fill;
+const renderTemplate = @import("template.zig").render;
 
 const HttpClient = @import("http_client.zig");
 const Statistics = @import("statistics.zig");
@@ -59,7 +59,7 @@ const Args = struct {
 
     pub fn init(main_init: std.process.Init) !Self {
         return try argparse.parse(main_init, Self, struct {
-            fn errorCheck(a: Self, stderr: *std.Io.Writer) !bool {
+            fn validate(a: Self, stderr: *std.Io.Writer) !bool {
                 if ((a.access_token == null or a.access_token.?.len == 0) and
                     a.json_input_file == null and !a.version)
                 {
@@ -71,7 +71,7 @@ const Args = struct {
                 }
                 return true;
             }
-        }.errorCheck);
+        }.validate);
     }
 
     pub fn deinit(self: Self, allocator: std.mem.Allocator) void {
@@ -99,16 +99,16 @@ const Args = struct {
     }
 };
 
-fn overview(
+fn renderOverview(
     arena: *std.heap.ArenaAllocator,
     stats: anytype,
     template: []const u8,
 ) ![]const u8 {
     const a = arena.allocator();
-    return templateFill(a, template, stats);
+    return renderTemplate(a, template, stats);
 }
 
-fn languages(
+fn renderLanguages(
     arena: *std.heap.ArenaAllocator,
     stats: anytype,
     template: []const u8,
@@ -156,7 +156,7 @@ fn languages(
             \\
         , .{ (i + 1) * 150, color orelse "#000", language, percent });
     }
-    return templateFill(
+    return renderTemplate(
         a,
         template,
         struct {
@@ -367,7 +367,7 @@ pub fn main(init: std.process.Init) !void {
         try writeFile(
             io,
             args.overview_output_file orelse "overview.svg",
-            try overview(
+            try renderOverview(
                 &arena,
                 aggregate_stats,
                 if (args.overview_template) |template|
@@ -380,7 +380,7 @@ pub fn main(init: std.process.Init) !void {
         try writeFile(
             io,
             args.languages_output_file orelse "languages.svg",
-            try languages(
+            try renderLanguages(
                 &arena,
                 aggregate_stats,
                 if (args.languages_template) |template|

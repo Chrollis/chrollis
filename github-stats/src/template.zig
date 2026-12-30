@@ -1,43 +1,46 @@
 const std = @import("std");
 
-fn decimalToString(allocator: std.mem.Allocator, n: anytype) ![]const u8 {
-    const info = @typeInfo(@TypeOf(n));
+fn decimalToString(allocator: std.mem.Allocator, number: anytype) ![]const u8 {
+    const info = @typeInfo(@TypeOf(number));
     if (info != .int or info.int.signedness != .unsigned) {
         @compileError("Only implemented for unsigned integers.");
     }
 
-    const s = try std.fmt.allocPrint(allocator, "{d}", .{n});
-    defer allocator.free(s);
-    const digits = s.len;
+    const decimal = try std.fmt.allocPrint(allocator, "{d}", .{number});
+    defer allocator.free(decimal);
+    const digits = decimal.len;
     const commas = (digits - 1) / 3;
     const result = try allocator.alloc(u8, digits + commas);
     errdefer comptime unreachable;
 
-    var i: usize = result.len - 1;
-    var j: usize = s.len - 1;
+    var result_index: usize = result.len - 1;
+    var decimal_index: usize = decimal.len - 1;
     while (true) {
-        if ((result.len - i) % 4 == 0) {
-            result[i] = ',';
-            i -= 1;
+        if ((result.len - result_index) % 4 == 0) {
+            result[result_index] = ',';
+            result_index -= 1;
         }
-        result[i] = s[j];
-        if (i == 0 and j == 0) {
+        result[result_index] = decimal[decimal_index];
+        if (result_index == 0 and decimal_index == 0) {
             break;
-        } else if (i > 0 and j > 0) {} else unreachable;
-        i -= 1;
-        j -= 1;
+        } else if (result_index > 0 and decimal_index > 0) {} else unreachable;
+        result_index -= 1;
+        decimal_index -= 1;
     }
     return result;
 }
 
-pub fn fill(
-    a: std.mem.Allocator,
+pub fn render(
+    allocator: std.mem.Allocator,
     template: []const u8,
-    o: anytype,
+    data: anytype,
 ) ![]const u8 {
-    var w = try std.Io.Writer.Allocating.initCapacity(a, template.len * 2);
-    errdefer w.deinit();
-    const writer = &(w.writer);
+    var output_writer = try std.Io.Writer.Allocating.initCapacity(
+        allocator,
+        template.len * 2,
+    );
+    errdefer output_writer.deinit();
+    const writer = &(output_writer.writer);
 
     var i: usize = 0;
     while (i < template.len) {
@@ -47,21 +50,26 @@ pub fn fill(
                 defer i = end + 2;
                 const name = std.mem.trim(u8, template[start + 2 .. end], " ");
                 inline for (
-                    @typeInfo(@TypeOf(o)).@"struct".fields,
-                ) |f| {
-                    if (std.mem.eql(u8, f.name, name)) {
-                        const field = @field(o, f.name);
-                        switch (@typeInfo(@TypeOf(field))) {
+                    @typeInfo(@TypeOf(data)).@"struct".fields,
+                ) |candidate| {
+                    if (std.mem.eql(u8, candidate.name, name)) {
+                        const value = @field(data, candidate.name);
+                        switch (@typeInfo(@TypeOf(value))) {
                             .int => {
-                                const s = try decimalToString(a, field);
-                                defer a.free(s);
-                                try writer.writeAll(s);
+                                const decimal = try decimalToString(
+                                    allocator,
+                                    value,
+                                );
+                                defer allocator.free(decimal);
+                                try writer.writeAll(decimal);
                             },
-                            .pointer => |p| {
-                                if (p.size != .slice or p.child != u8) {
+                            .pointer => |pointer| {
+                                if (pointer.size != .slice or
+                                    pointer.child != u8)
+                                {
                                     comptime unreachable;
                                 }
-                                try writer.writeAll(field);
+                                try writer.writeAll(value);
                             },
                             .@"struct" => return error.InvalidField,
                             else => comptime unreachable,
@@ -82,5 +90,5 @@ pub fn fill(
         }
     }
 
-    return try w.toOwnedSlice();
+    return try output_writer.toOwnedSlice();
 }

@@ -21,7 +21,7 @@ pub fn isInstalled(gpa: std.mem.Allocator, io: std.Io) bool {
     return is_installed.?;
 }
 
-pub fn currentCommit(gpa: std.mem.Allocator, io: std.Io) ![]const u8 {
+pub fn shortCommitHash(gpa: std.mem.Allocator, io: std.Io) ![]const u8 {
     if (!isInstalled(gpa, io)) return error.GitNotInstalled;
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();

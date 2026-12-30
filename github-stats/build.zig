@@ -11,7 +11,7 @@ pub fn build(b: *std.Build) !void {
         version = try std.fmt.allocPrint(
             b.allocator,
             "{s} ({s})",
-            .{ version, try git.currentCommit(b.allocator, b.graph.io) },
+            .{ version, try git.shortCommitHash(b.allocator, b.graph.io) },
         );
     }
     const options = b.addOptions();

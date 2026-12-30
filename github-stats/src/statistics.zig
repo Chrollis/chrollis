@@ -121,7 +121,7 @@ pub fn init(
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
 
-    var self: Statistics = try getRepos(allocator, &arena, client);
+    var self: Statistics = try collectStatistics(allocator, &arena, client);
     errdefer self.deinit(allocator);
     try self.getLinesChanged(&arena, io, client, max_retries);
     return self;
@@ -137,7 +137,7 @@ pub fn initFromJson(allocator: std.mem.Allocator, s: []const u8) !Statistics {
         s,
         .{ .ignore_unknown_fields = true },
     );
-    return try deepcopy(allocator, parsed);
+    return try deepCopy(allocator, parsed);
 }
 
 pub fn deinit(self: Statistics, allocator: std.mem.Allocator) void {
@@ -471,7 +471,7 @@ fn getReposByYear(
     }
 }
 
-fn getRepos(
+fn collectStatistics(
     allocator: std.mem.Allocator,
     arena: *std.heap.ArenaAllocator,
     client: *HttpClient,
@@ -654,14 +654,14 @@ fn getLinesChanged(
 }
 
 // May not correctly free memory if there are errors during copying
-fn deepcopy(a: std.mem.Allocator, o: anytype) !@TypeOf(o) {
+fn deepCopy(a: std.mem.Allocator, o: anytype) !@TypeOf(o) {
     return switch (@typeInfo(@TypeOf(o))) {
         .pointer => |p| switch (p.size) {
             .slice => v: {
                 const result = try a.dupe(p.child, o);
                 errdefer a.free(result);
                 for (o, result) |src, *dest| {
-                    dest.* = try deepcopy(a, src);
+                    dest.* = try deepCopy(a, src);
                 }
                 break :v result;
             },
@@ -672,11 +672,11 @@ fn deepcopy(a: std.mem.Allocator, o: anytype) !@TypeOf(o) {
             var result = o;
             inline for (s.fields) |field| {
                 @field(result, field.name) =
-                    try deepcopy(a, @field(o, field.name));
+                    try deepCopy(a, @field(o, field.name));
             }
             break :v result;
         },
-        .optional => if (o) |v| try deepcopy(a, v) else null,
+        .optional => if (o) |v| try deepCopy(a, v) else null,
         else => o,
     };
 }
