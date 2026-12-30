@@ -29,6 +29,9 @@ and the upstream fixes made after that release.
   `TIMEZONE_OFFSET`, with a default of `8` hours.
 - Configured the statistics workflow to set `TIMEZONE_OFFSET=8`.
 - Increased the languages card height to fit its footer.
+- Added an overview card footer with the included repository scope and the
+  `github-stats` version.
+- Increased the overview card height to 236 pixels so both cards match.
 
 ## Rejected access tokens
 

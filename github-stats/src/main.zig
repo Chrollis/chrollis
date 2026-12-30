@@ -286,6 +286,10 @@ pub fn main(init: std.process.Init) !void {
         "muted"
     else
         "ok";
+    const repo_scope: []const u8 = if (args.exclude_private)
+        "public repos"
+    else
+        "public + private repos";
 
     var aggregate_stats: struct {
         languages: std.array_hash_map.String(u64),
@@ -295,6 +299,8 @@ pub fn main(init: std.process.Init) !void {
         updated_at: []const u8,
         token_status: []const u8,
         token_status_class: []const u8,
+        repo_scope: []const u8,
+        version: []const u8,
         languages_total: usize = 0,
         stars: usize = 0,
         forks: usize = 0,
@@ -313,6 +319,8 @@ pub fn main(init: std.process.Init) !void {
         .updated_at = updated_at,
         .token_status = token_status,
         .token_status_class = token_status_class,
+        .repo_scope = repo_scope,
+        .version = version,
     };
     defer aggregate_stats.languages.deinit(allocator);
     defer aggregate_stats.language_colors.deinit(allocator);
