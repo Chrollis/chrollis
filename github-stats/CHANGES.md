@@ -11,11 +11,14 @@ and the upstream fixes made after that release.
 - Moved `build.zig`, `build.zig.zon`, `src/`, and the module `.gitignore` into
   `github-stats/`.
 - Replaced the upstream workflows with
-  `.github/workflows/statistics.yml` and named it
-  `Update statistics cards`.
-- Scheduled the workflow for 20:00 UTC every day and enabled manual dispatch.
-- Published only `overview.svg` and `languages.svg` to the orphan `generated`
-  branch so the profile README can display them.
+  `.github/workflows/statistics.yml` for card generation and a separate
+  `.github/workflows/pages.yml` for GitHub Pages deployment.
+- Kept automatic `push` runs disabled. Card generation runs on a daily
+  schedule or manual dispatch, and calls the Pages workflow after success.
+- Scheduled card generation for 20:00 UTC every day and enabled manual
+  dispatch.
+- Added a GitHub-style root homepage and published it with
+  `overview.svg` and `languages.svg` under `/cards/` on GitHub Pages.
 - Replaced the upstream README with the Chrollis profile and removed
   `.gitattributes`.
 - Kept the statistics application and SVG templates unchanged in this
@@ -43,9 +46,20 @@ and the upstream fixes made after that release.
   overview card untouched.
 - Show the token state in the languages card footer as `valid`,
   `unchecked`, or `rejected`.
-- Restore both published SVGs from the `generated` branch before generation so
-  they can be preserved when no new cards can be produced.
+- Restore both published SVGs from GitHub Pages before generation so they can
+  be preserved when no new cards can be produced. The old `generated` branch is
+  retained temporarily as a migration fallback.
 - Emit a workflow warning when a card is kept with a rejected token.
+
+## GitHub Pages deployment
+
+- Keep deployment in `.github/workflows/pages.yml` as a reusable workflow
+  instead of mixing Pages deployment into the statistics workflow.
+- Publish the complete `_site/` directory, with the homepage at `/` and
+  generated cards at `/cards/`.
+- Allow a manual Pages run to reuse the currently published cards, so homepage
+  changes do not require regenerating statistics.
+- Serialize Pages deployments with a single `pages` concurrency group.
 
 ## Breaking configuration rename
 

@@ -1,0 +1,84 @@
+name: Deploy GitHub Pages
+
+on:
+  workflow_call:
+    inputs:
+      cards_source:
+        description: Where the pages workflow gets the statistics cards
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      cards_source:
+        description: Where the pages workflow gets the statistics cards
+        required: true
+        default: published
+        type: choice
+        options:
+          - published
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+defaults:
+  run:
+    shell: bash -euxo pipefail {0}
+
+jobs:
+  deploy:
+    name: Deploy Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site/cards
+          cp index.html _site/index.html
+
+      - name: Download generated cards
+        if: inputs.cards_source == 'artifact'
+        uses: actions/download-artifact@v4
+        with:
+          name: stats-cards
+          path: _site/cards
+
+      - name: Reuse published cards
+        if: inputs.cards_source == 'published'
+        run: |
+          curl -fsSL --retry 3 \
+            "https://chrollis.github.io/chrollis/cards/overview.svg?v=${GITHUB_RUN_ID}" \
+            -o _site/cards/overview.svg || rm -f _site/cards/overview.svg
+          curl -fsSL --retry 3 \
+            "https://chrollis.github.io/chrollis/cards/languages.svg?v=${GITHUB_RUN_ID}" \
+            -o _site/cards/languages.svg || rm -f _site/cards/languages.svg
+
+          # Migration fallback until the old generated branch is removed.
+          git fetch --depth=1 origin \
+            +refs/heads/generated:refs/remotes/origin/generated || true
+          if [ ! -f _site/cards/overview.svg ]; then
+            git show origin/generated:overview.svg > _site/cards/overview.svg 2>/dev/null \
+              || rm -f _site/cards/overview.svg
+          fi
+          if [ ! -f _site/cards/languages.svg ]; then
+            git show origin/generated:languages.svg > _site/cards/languages.svg 2>/dev/null \
+              || rm -f _site/cards/languages.svg
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

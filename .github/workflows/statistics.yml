@@ -1,4 +1,4 @@
-name: Update statistics cards
+name: Generate Stats Images
 
 on:
   schedule:
@@ -6,14 +6,15 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 defaults:
   run:
     shell: bash -euxo pipefail {0}
 
 jobs:
-  build:
+  generate:
+    name: Generate cards
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -21,16 +22,27 @@ jobs:
         with:
           version: 0.16.0
 
-      # Keep the last published cards so a rejected token produces a stale
-      # card instead of deleting them from the generated branch.
       - name: Restore previous cards
         run: |
+          mkdir -p _stats
+          curl -fsSL --retry 3 \
+            "https://chrollis.github.io/chrollis/cards/overview.svg?v=${GITHUB_RUN_ID}" \
+            -o _stats/overview.svg || rm -f _stats/overview.svg
+          curl -fsSL --retry 3 \
+            "https://chrollis.github.io/chrollis/cards/languages.svg?v=${GITHUB_RUN_ID}" \
+            -o _stats/languages.svg || rm -f _stats/languages.svg
+
+          # Migration fallback until the old generated branch is removed.
           git fetch --depth=1 origin \
             +refs/heads/generated:refs/remotes/origin/generated || true
-          git show origin/generated:overview.svg > overview.svg 2>/dev/null \
-            || rm -f overview.svg
-          git show origin/generated:languages.svg > languages.svg 2>/dev/null \
-            || rm -f languages.svg
+          if [ ! -f _stats/overview.svg ]; then
+            git show origin/generated:overview.svg > _stats/overview.svg 2>/dev/null \
+              || rm -f _stats/overview.svg
+          fi
+          if [ ! -f _stats/languages.svg ]; then
+            git show origin/generated:languages.svg > _stats/languages.svg 2>/dev/null \
+              || rm -f _stats/languages.svg
+          fi
 
       - name: Build
         working-directory: github-stats
@@ -42,7 +54,10 @@ jobs:
 
       - name: Generate images
         id: generate
-        run: ./github-stats/zig-out/bin/github-stats
+        run: |
+          ./github-stats/zig-out/bin/github-stats \
+            --overview-output-file _stats/overview.svg \
+            --languages-output-file _stats/languages.svg
         env:
           ACCESS_TOKEN: ${{ secrets.ACCESS_TOKEN }}
           EXCLUDE_REPOS: ${{ secrets.EXCLUDE_REPOS }}
@@ -55,36 +70,26 @@ jobs:
       - name: Warn about a rejected access token
         if: always() && steps.generate.outcome == 'success'
         run: |
-          if [ -f languages.svg ] &&
-            grep -q 'ACCESS_TOKEN rejected' languages.svg; then
+          if [ -f _stats/languages.svg ] &&
+            grep -q 'ACCESS_TOKEN rejected' _stats/languages.svg; then
             echo "::warning title=ACCESS_TOKEN rejected::The statistics cards are stale because the access token was rejected. Update the ACCESS_TOKEN secret."
           fi
 
       - name: Upload generated SVGs
         uses: actions/upload-artifact@v4
         with:
-          name: generated-svgs
+          name: stats-cards
           path: |
-            overview.svg
-            languages.svg
+            _stats/overview.svg
+            _stats/languages.svg
+          if-no-files-found: error
 
-  commit:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Download generated SVGs
-        uses: actions/download-artifact@v4
-        with:
-          name: generated-svgs
-
-      - name: Commit to the repo
-        run: |
-          git config --global user.name "Chrollis"
-          git config --global user.email "chrollis.phrott@outlook.com"
-          git checkout --orphan generated
-          git rm -rf --cached .
-          git add overview.svg languages.svg
-          git commit -m 'chore(gen): update or upload generated statistics cards'
-          git push --force origin generated
+  deploy:
+    needs: generate
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      cards_source: artifact
