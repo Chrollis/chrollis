@@ -25,9 +25,9 @@ and the upstream fixes made after that release.
 
 - Added the card generation time to the languages card footer as
   `Updated YYYY-MM-DD HH:MM UTC+N`.
-- Added the `timezone_offset` option, exposed as `--timezone-offset` and
-  `TIMEZONE_OFFSET`, with a default of `8` hours.
-- Configured the statistics workflow to set `TIMEZONE_OFFSET=8`.
+- Added the UTC offset option, exposed as `--utc-offset-hours` and
+  `UTC_OFFSET_HOURS`, with a default of `8` hours.
+- Configured the statistics workflow to set `UTC_OFFSET_HOURS=8`.
 - Increased the languages card height to fit its footer.
 - Added an overview card footer with the included repository scope and the
   `github-stats` version.
@@ -46,6 +46,12 @@ and the upstream fixes made after that release.
 - Restore both published SVGs from the `generated` branch before generation so
   they can be preserved when no new cards can be produced.
 - Emit a workflow warning when a card is kept with a rejected token.
+
+## Breaking configuration rename
+
+- Renamed the public `timezone_offset` setting to `utc_offset_hours`.
+- Renamed `--timezone-offset` to `--utc-offset-hours`.
+- Renamed `TIMEZONE_OFFSET` to `UTC_OFFSET_HOURS`.
 
 ## License
 

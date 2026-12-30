@@ -46,7 +46,7 @@ jobs:
           EXCLUDE_PRIVATE: 'false'
           SILENT: 'true'
           MAX_RETRIES: 5
-          TIMEZONE_OFFSET: '8'
+          UTC_OFFSET_HOURS: '8'
 
       - name: Warn about a rejected access token
         if: always() && steps.generate.outcome == 'success'

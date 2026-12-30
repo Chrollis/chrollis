@@ -39,7 +39,7 @@ const Args = struct {
     access_token: ?[]const u8 = null,
     json_input_file: ?[]const u8 = null,
     json_output_file: ?[]const u8 = null,
-    timezone_offset: i64 = 8,
+    utc_offset_hours: i64 = 8,
     silent: bool = false,
     debug: bool = false,
     verbose: bool = false,
@@ -276,7 +276,7 @@ pub fn main(init: std.process.Init) !void {
         );
     }
 
-    const updated_at = try formatTimestamp(allocator, io, args.timezone_offset);
+    const updated_at = try formatTimestamp(allocator, io, args.utc_offset_hours);
     defer allocator.free(updated_at);
     const token_status: []const u8 = if (args.json_input_file != null)
         "unchecked"
