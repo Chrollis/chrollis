@@ -24,6 +24,7 @@ jobs:
         use-cache: false
 
     - name: Build
+      working-directory: github-stats
       run: |
         zig build release
 
@@ -33,7 +34,7 @@ jobs:
         TAG: ${{ github.ref_name }}
       run: |
         (
-          cd zig-out/bin/
+          cd github-stats/zig-out/bin/
           gh release create \
             "${TAG}" \
             --title "${TAG}" \

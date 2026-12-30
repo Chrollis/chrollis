@@ -26,6 +26,7 @@ jobs:
         version: 0.16.0
 
     - name: Build
+      working-directory: github-stats
       run: |
         zig build
 
@@ -39,7 +40,7 @@ jobs:
 
     - name: Generate images
       run: |
-        ./zig-out/bin/github-stats
+        ./github-stats/zig-out/bin/github-stats
       env:
         ACCESS_TOKEN: ${{ secrets.ACCESS_TOKEN }}
         EXCLUDE_REPOS: ${{ secrets.EXCLUDE_REPOS }}
