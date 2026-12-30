@@ -30,6 +30,20 @@ and the upstream fixes made after that release.
 - Configured the statistics workflow to set `TIMEZONE_OFFSET=8`.
 - Increased the languages card height to fit its footer.
 
+## Rejected access tokens
+
+- Probe `https://api.github.com/user` before collecting statistics. HTTP 401
+  is reported as `ACCESS_TOKEN rejected`, because GitHub does not distinguish
+  an expired, revoked, or invalid token on that response.
+- When a token is rejected, keep the previously generated languages card,
+  rewrite only its token footer to `rejected`, and leave the previous
+  overview card untouched.
+- Show the token state in the languages card footer as `valid`,
+  `unchecked`, or `rejected`.
+- Restore both published SVGs from the `generated` branch before generation so
+  they can be preserved when no new cards can be produced.
+- Emit a workflow warning when a card is kept with a rejected token.
+
 ## License
 
 This repository remains distributed under GPLv3. See the repository's

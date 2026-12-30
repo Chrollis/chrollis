@@ -163,10 +163,14 @@ fn languages(
             lang_list: []const u8,
             progress: []const u8,
             updated_at: []const u8,
+            token_status: []const u8,
+            token_status_class: []const u8,
         }{
             .lang_list = try std.mem.concat(a, u8, lang_list),
             .progress = try std.mem.concat(a, u8, progress),
             .updated_at = stats.updated_at,
+            .token_status = stats.token_status,
+            .token_status_class = stats.token_status_class,
         },
     );
 }
@@ -225,9 +229,30 @@ pub fn main(init: std.process.Init) !void {
         defer allocator.free(data);
         break :stats try Statistics.initFromJson(allocator, data);
     } else if (args.access_token) |access_token| stats: {
-        std.log.info("Collecting statistics from GitHub API", .{});
         var client: HttpClient = try .init(allocator, io, access_token);
         defer client.deinit();
+
+        const status = try probeAccessToken(&client);
+        if (status == .unauthorized) {
+            std.log.err("GitHub rejected the access token.", .{});
+            try markCardAsStale(
+                allocator,
+                io,
+                args.languages_output_file orelse "languages.svg",
+            );
+            std.log.err("Kept the previous languages card and marked it as rejected.", .{});
+            return;
+        }
+        if (status != .ok) {
+            // Something else went wrong (rate limit, network, ...). Let the
+            // statistics collection below report the real problem.
+            std.log.warn(
+                "Token check returned HTTP {d}; continuing anyway.",
+                .{@intFromEnum(status)},
+            );
+        }
+
+        std.log.info("Collecting statistics from GitHub API", .{});
         break :stats try Statistics.init(
             &client,
             allocator,
@@ -253,6 +278,14 @@ pub fn main(init: std.process.Init) !void {
 
     const updated_at = try formatTimestamp(allocator, io, args.timezone_offset);
     defer allocator.free(updated_at);
+    const token_status: []const u8 = if (args.json_input_file != null)
+        "unchecked"
+    else
+        "valid";
+    const token_status_class: []const u8 = if (args.json_input_file != null)
+        "muted"
+    else
+        "ok";
 
     var aggregate_stats: struct {
         languages: std.array_hash_map.String(u64),
@@ -260,6 +293,8 @@ pub fn main(init: std.process.Init) !void {
         contributions: usize,
         name: []const u8,
         updated_at: []const u8,
+        token_status: []const u8,
+        token_status_class: []const u8,
         languages_total: usize = 0,
         stars: usize = 0,
         forks: usize = 0,
@@ -276,6 +311,8 @@ pub fn main(init: std.process.Init) !void {
         .language_colors = try .init(allocator, &.{}, &.{}),
         .name = stats.name,
         .updated_at = updated_at,
+        .token_status = token_status,
+        .token_status_class = token_status_class,
     };
     defer aggregate_stats.languages.deinit(allocator);
     defer aggregate_stats.language_colors.deinit(allocator);
@@ -349,6 +386,86 @@ pub fn main(init: std.process.Init) !void {
 
 test {
     std.testing.refAllDecls(@This());
+}
+
+/// GitHub does not expose an expiry date for access tokens, so the only way to
+/// know whether a token still works is to use it once.
+fn probeAccessToken(client: *HttpClient) !std.http.Status {
+    const response = try client.rest("https://api.github.com/user");
+    defer client.allocator.free(response.body);
+    return response.status;
+}
+
+/// Keeps the last generated languages card when GitHub rejects the token and
+/// rewrites its footer so stale statistics are not shown as fresh.
+fn markCardAsStale(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    path: []const u8,
+) !void {
+    const card = readFile(allocator, io, path) catch |err| switch (err) {
+        error.FileNotFound => {
+            std.log.err(
+                "No previous card at '{s}' to keep. At least one successful " ++
+                    "run is needed before the token can be rejected.",
+                .{path},
+            );
+            return err;
+        },
+        else => return err,
+    };
+    defer allocator.free(card);
+    const marked = markTokenRejected(allocator, card) catch |err| switch (err) {
+        error.MissingFooter => {
+            std.log.err(
+                "The previous card has no footer to update. It was generated " ++
+                    "by an older version, so there is nothing to mark as stale.",
+                .{},
+            );
+            return err;
+        },
+        else => return err,
+    };
+    defer allocator.free(marked);
+    try writeFile(io, path, marked);
+}
+
+fn markTokenRejected(
+    allocator: std.mem.Allocator,
+    card: []const u8,
+) ![]const u8 {
+    const marker = ">ACCESS_TOKEN ";
+    const start = std.mem.indexOf(u8, card, marker) orelse
+        return error.MissingFooter;
+    const text_start = start + 1;
+    const relative_end = std.mem.indexOf(u8, card[text_start..], "</text>") orelse
+        return error.MissingFooter;
+    const text_end = text_start + relative_end;
+    const with_text = try std.mem.concat(allocator, u8, &.{
+        card[0..text_start],
+        "ACCESS_TOKEN rejected",
+        card[text_end..],
+    });
+    defer allocator.free(with_text);
+
+    // Restyle the footer, whatever its previous state ("ok" from a regular
+    // run, "muted" from a `--json-input-file` card), while staying idempotent
+    // on cards that are already marked as rejected.
+    const class_prefix = "class=\"footer ";
+    const class_pos = std.mem.indexOf(u8, with_text, class_prefix) orelse
+        return try allocator.dupe(u8, with_text);
+    const value_start = class_pos + "class=\"".len;
+    const value_end = std.mem.indexOfPos(u8, with_text, value_start, "\"") orelse
+        return error.MissingFooter;
+    if (std.mem.eql(u8, with_text[value_start..value_end], "footer bad")) {
+        return try allocator.dupe(u8, with_text);
+    }
+
+    return try std.mem.concat(allocator, u8, &.{
+        with_text[0..value_start],
+        "footer bad",
+        with_text[value_end..],
+    });
 }
 
 /// Formats "now" in the given UTC offset without relying on the C timezone

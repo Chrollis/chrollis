@@ -130,6 +130,22 @@ div.ellipsis {
 #gh-dark-mode-only:target .footer {
   fill: #8b949e;
 }
+
+.footer.ok {
+  fill: rgb(26, 127, 55);
+}
+
+.footer.bad {
+  fill: rgb(207, 34, 46);
+}
+
+#gh-dark-mode-only:target .footer.ok {
+  fill: #3fb950;
+}
+
+#gh-dark-mode-only:target .footer.bad {
+  fill: #f85149;
+}
 </style>
 <g>
 <rect x="5" y="5" id="background" />
@@ -154,6 +170,7 @@ div.ellipsis {
 </div>
 </foreignObject>
 <text class="footer" x="21" y="216">Updated {{ updated_at }}</text>
+<text class="footer {{ token_status_class }}" x="339" y="216" text-anchor="end">ACCESS_TOKEN {{ token_status }}</text>
 </g>
 </g>
 </svg>
