@@ -34,6 +34,7 @@ jobs:
           EXCLUDE_PRIVATE: 'false'
           SILENT: 'true'
           MAX_RETRIES: 5
+          TIMEZONE_OFFSET: '8'
 
       - name: Upload generated SVGs
         uses: actions/upload-artifact@v4
