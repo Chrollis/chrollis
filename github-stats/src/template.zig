@@ -92,3 +92,32 @@ pub fn render(
 
     return try output_writer.toOwnedSlice();
 }
+
+test "render replaces string and formatted integer fields" {
+    const rendered = try render(
+        std.testing.allocator,
+        "{{ name }} has {{ stars }} stars and {{ repos }} repos.",
+        .{
+            .name = @as([]const u8, "Chrollis"),
+            .stars = @as(u32, 1234),
+            .repos = @as(u16, 7),
+        },
+    );
+    defer std.testing.allocator.free(rendered);
+
+    try std.testing.expectEqualStrings(
+        "Chrollis has 1,234 stars and 7 repos.",
+        rendered,
+    );
+}
+
+test "render rejects unknown fields" {
+    try std.testing.expectError(
+        error.InvalidField,
+        render(
+            std.testing.allocator,
+            "{{ missing }}",
+            .{ .name = @as([]const u8, "Chrollis") },
+        ),
+    );
+}

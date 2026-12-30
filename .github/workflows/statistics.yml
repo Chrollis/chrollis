@@ -36,6 +36,10 @@ jobs:
         working-directory: github-stats
         run: zig build
 
+      - name: Test
+        working-directory: github-stats
+        run: zig build test
+
       - name: Generate images
         id: generate
         run: ./github-stats/zig-out/bin/github-stats

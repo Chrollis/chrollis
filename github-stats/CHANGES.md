@@ -53,6 +53,17 @@ and the upstream fixes made after that release.
 - Renamed `--timezone-offset` to `--utc-offset-hours`.
 - Renamed `TIMEZONE_OFFSET` to `UTC_OFFSET_HOURS`.
 
+## Regression coverage
+
+- Added tests for UTC offset formatting, including negative offsets and calendar
+  rollovers.
+- Added tests for rewriting rejected-token footers, idempotent updates, and
+  missing footers.
+- Added tests for the overview card scope and version footer.
+- Added tests for template string substitution, number formatting, and unknown
+  placeholders.
+- Added `zig build test` to the statistics workflow.
+
 ## License
 
 This repository remains distributed under GPLv3. See the repository's

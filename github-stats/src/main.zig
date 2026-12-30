@@ -396,6 +396,143 @@ test {
     std.testing.refAllDecls(@This());
 }
 
+test "formatTimestampAt formats UTC offsets and calendar rollovers" {
+    const utc = try formatTimestampAt(std.testing.allocator, 0, 0);
+    defer std.testing.allocator.free(utc);
+    try std.testing.expectEqualStrings("1970-01-01 00:00 UTC", utc);
+
+    const positive = try formatTimestampAt(std.testing.allocator, 1798645500, 8);
+    defer std.testing.allocator.free(positive);
+    try std.testing.expectEqualStrings(
+        "2026-12-30 23:45 UTC+8",
+        positive,
+    );
+
+    const negative = try formatTimestampAt(std.testing.allocator, 0, -5);
+    defer std.testing.allocator.free(negative);
+    try std.testing.expectEqualStrings(
+        "1969-12-31 19:00 UTC-5",
+        negative,
+    );
+
+    const leap_day = try formatTimestampAt(std.testing.allocator, 1709249400, 1);
+    defer std.testing.allocator.free(leap_day);
+    try std.testing.expectEqualStrings(
+        "2024-03-01 00:30 UTC+1",
+        leap_day,
+    );
+}
+
+test "markTokenRejected updates valid and unchecked cards idempotently" {
+    const card = "<svg><text class=\"footer ok\" x=\"339\" y=\"216\" " ++
+        "text-anchor=\"end\">ACCESS_TOKEN valid</text></svg>";
+    const expected = "<svg><text class=\"footer bad\" x=\"339\" y=\"216\" " ++
+        "text-anchor=\"end\">ACCESS_TOKEN rejected</text></svg>";
+
+    const rejected = try markTokenRejected(std.testing.allocator, card);
+    defer std.testing.allocator.free(rejected);
+    try std.testing.expectEqualStrings(expected, rejected);
+
+    const rejected_again = try markTokenRejected(
+        std.testing.allocator,
+        rejected,
+    );
+    defer std.testing.allocator.free(rejected_again);
+    try std.testing.expectEqualStrings(expected, rejected_again);
+
+    const unchecked =
+        "<svg><text class=\"footer muted\">ACCESS_TOKEN unchecked</text></svg>";
+    const expected_from_unchecked =
+        "<svg><text class=\"footer bad\">ACCESS_TOKEN rejected</text></svg>";
+    const rejected_unchecked = try markTokenRejected(
+        std.testing.allocator,
+        unchecked,
+    );
+    defer std.testing.allocator.free(rejected_unchecked);
+    try std.testing.expectEqualStrings(
+        expected_from_unchecked,
+        rejected_unchecked,
+    );
+}
+
+test "markTokenRejected rejects cards without token footer" {
+    try std.testing.expectError(
+        error.MissingFooter,
+        markTokenRejected(std.testing.allocator, "<svg></svg>"),
+    );
+}
+
+test "overview template includes repository scope and version" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    const rendered = try renderOverview(
+        &arena,
+        .{
+            .name = @as([]const u8, "Chrollis"),
+            .stars = @as(usize, 7),
+            .forks = @as(usize, 3),
+            .contributions = @as(usize, 42),
+            .lines_changed = @as(usize, 1234),
+            .views = @as(usize, 9),
+            .repos = @as(usize, 5),
+            .repo_scope = @as([]const u8, "public + private repos"),
+            .version = @as([]const u8, "2.0.1-test"),
+        },
+        embedded_overview_template,
+    );
+
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            rendered,
+            "<text class=\"footer\" x=\"21\" y=\"216\">" ++
+                "public + private repos</text>",
+        ) != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            rendered,
+            "github-stats v2.0.1-test</text>",
+        ) != null,
+    );
+}
+
+test "languages template includes update time and token footer" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    const rendered = try renderTemplate(
+        arena.allocator(),
+        embedded_languages_template,
+        .{
+            .lang_list = @as([]const u8, ""),
+            .progress = @as([]const u8, ""),
+            .updated_at = @as([]const u8, "2026-12-30 23:45 UTC+8"),
+            .token_status = @as([]const u8, "rejected"),
+            .token_status_class = @as([]const u8, "bad"),
+        },
+    );
+
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            rendered,
+            "<text class=\"footer\" x=\"21\" y=\"216\">" ++
+                "Updated 2026-12-30 23:45 UTC+8</text>",
+        ) != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            rendered,
+            "<text class=\"footer bad\" x=\"339\" y=\"216\" " ++
+                "text-anchor=\"end\">ACCESS_TOKEN rejected</text>",
+        ) != null,
+    );
+}
+
 /// GitHub does not expose an expiry date for access tokens, so the only way to
 /// know whether a token still works is to use it once.
 fn probeAccessToken(client: *HttpClient) !std.http.Status {
@@ -484,7 +621,15 @@ fn formatTimestamp(
     offset_hours: i64,
 ) ![]const u8 {
     const now = std.Io.Clock.real.now(io).toSeconds();
-    const seconds = now + offset_hours * 3600;
+    return formatTimestampAt(allocator, now, offset_hours);
+}
+
+fn formatTimestampAt(
+    allocator: std.mem.Allocator,
+    unix_seconds: i64,
+    offset_hours: i64,
+) ![]const u8 {
+    const seconds = unix_seconds + offset_hours * 3600;
     const days = @divFloor(seconds, 86400);
     const second_of_day = seconds - days * 86400;
     const hour = @divFloor(second_of_day, 3600);
