@@ -3,7 +3,7 @@
 `github-stats/` is adapted from
 [`jstrieb/github-stats`](https://github.com/jstrieb/github-stats). Its upstream
 Git history is retained. The current template baseline is upstream commit
-`ef574fae2ce8311f3e1ebb43e07c0c0fae0a41b6`, which includes release `2.0.1`
+`ef574fae2ce8311f3e1ebb43e07c0c0fae0a41b6`, which includes tag `2.0.1`
 and the upstream fixes made after that release.
 
 ## Repository adaptation
@@ -11,8 +11,8 @@ and the upstream fixes made after that release.
 - Moved `build.zig`, `build.zig.zon`, `src/`, and the module `.gitignore` into
   `github-stats/`.
 - Replaced the upstream workflows with
-  `.github/workflows/statistics.yml`.
-- Renamed the workflow to `Update statistics cards`.
+  `.github/workflows/statistics.yml` and named it
+  `Update statistics cards`.
 - Scheduled the workflow for 20:00 UTC every day and enabled manual dispatch.
 - Published only `overview.svg` and `languages.svg` to the orphan `generated`
   branch so the profile README can display them.
